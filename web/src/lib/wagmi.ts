@@ -28,6 +28,10 @@ const chains = networks.map((n) => n.chain) as [Chain, ...Chain[]];
 export const wagmiConfig = createConfig({
   chains,
   connectors,
-  transports: Object.fromEntries(chains.map((c) => [c.id, http()])) as Record<number, Transport>,
+  // Aevum's public RPC sometimes stalls a request. Wait longer and retry, instead of failing the action.
+  transports: Object.fromEntries(chains.map((c) => [c.id, http(undefined, { timeout: 30_000, retryCount: 5, retryDelay: 1_000 })])) as Record<
+    number,
+    Transport
+  >,
   ssr: true,
 });

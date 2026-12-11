@@ -1,5 +1,24 @@
 import { BaseError, ContractFunctionRevertedError, UserRejectedRequestError } from "viem";
 
+/** AgentAllowance.sol custom errors, in plain words. */
+const allowanceErrors: Record<string, string> = {
+  ZeroAddress: "An address is missing or not allowed here.",
+  InvalidLimits: "The per-payment limit must be more than zero and not above the daily limit.",
+  InvalidExpiry: "The expiry must be in the future.",
+  AgentExists: "This agent address was already used. Each agent needs a fresh address.",
+  UnknownAgent: "No agent with this address.",
+  NotAgentOwner: "Only the owner of this agent can change it.",
+  AgentRevoked: "This agent has been revoked. It can't pay or be changed any more.",
+  AgentExpired: "This agent has expired.",
+  MerchantNotAllowed: "This merchant is not on the agent's allowlist.",
+  OverPerTxLimit: "Above the agent's per-payment limit.",
+  OverDailyLimit: "The agent's daily limit is reached.",
+  InsufficientBalance: "Not enough tUSD8 in the vault.",
+  SignatureExpired: "The signed payment expired before it was submitted.",
+  DeadlineTooFar: "The signed payment's deadline is too far away (max 1 hour).",
+  InvalidSignature: "The signature wasn't made by this agent's key.",
+};
+
 /** Turns wallet / RPC / revert errors into one sentence a user can act on. */
 export function explain(error: unknown): string {
   if (!(error instanceof Error)) return "Something went wrong. Try again.";
@@ -13,6 +32,7 @@ export function explain(error: unknown): string {
       const name = revert.data?.errorName;
       if (name === "AlreadyPaid") return "This order is already paid. Start a new order.";
       if (name === "ZeroAmount") return "The amount must be more than zero.";
+      if (name && name in allowanceErrors) return allowanceErrors[name]!;
       const reason = revert.reason ?? "";
       if (/invalid signature/i.test(reason)) return "The signature doesn't match this order or amount. Sign again.";
       if (/expired/i.test(reason)) return "Your signature expired before it was submitted. Nothing was charged. Sign again.";

@@ -12,6 +12,10 @@ export interface Network {
   checkout?: Address;
   /** Only scan events from this block onward on the Activity page. */
   deployBlock?: bigint;
+  /** Your AgentAllowance vault on this network, if you deployed one. */
+  allowance?: Address;
+  /** Block AgentAllowance was deployed in: the Agents page reads events from here. */
+  allowanceBlock?: bigint;
   /** Explorer links only make sense on the real testnet. */
   hasExplorer: boolean;
 }
@@ -27,6 +31,8 @@ const all: Record<NetworkKey, Network> = {
     chain: aevumTestnet,
     checkout: address(process.env.NEXT_PUBLIC_CHECKOUT_AEVUM),
     deployBlock: block(process.env.NEXT_PUBLIC_DEPLOY_BLOCK_AEVUM),
+    allowance: address(process.env.NEXT_PUBLIC_ALLOWANCE_AEVUM),
+    allowanceBlock: block(process.env.NEXT_PUBLIC_ALLOWANCE_BLOCK_AEVUM),
     hasExplorer: true,
   },
   fork: {
@@ -35,6 +41,8 @@ const all: Record<NetworkKey, Network> = {
     chain: aevumFork,
     checkout: address(process.env.NEXT_PUBLIC_CHECKOUT_FORK),
     deployBlock: block(process.env.NEXT_PUBLIC_DEPLOY_BLOCK_FORK),
+    allowance: address(process.env.NEXT_PUBLIC_ALLOWANCE_FORK),
+    allowanceBlock: block(process.env.NEXT_PUBLIC_ALLOWANCE_BLOCK_FORK),
     hasExplorer: false,
   },
   local: {
@@ -43,6 +51,8 @@ const all: Record<NetworkKey, Network> = {
     chain: localAnvil,
     checkout: address(process.env.NEXT_PUBLIC_CHECKOUT_LOCAL),
     deployBlock: undefined,
+    allowance: address(process.env.NEXT_PUBLIC_ALLOWANCE_LOCAL),
+    allowanceBlock: undefined,
     hasExplorer: false,
   },
 };

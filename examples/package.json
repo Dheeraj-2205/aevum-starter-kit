@@ -8,6 +8,7 @@
     "check-setup": "tsx --env-file-if-exists=.env src/check-setup.ts",
     "pay-gasless": "tsx --env-file-if-exists=.env src/pay-gasless.ts",
     "read-payments": "tsx --env-file-if-exists=.env src/read-payments.ts",
+    "agent": "tsx --env-file-if-exists=.env src/agent.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

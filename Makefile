@@ -16,8 +16,10 @@ ANVIL_0     := 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
 AMOUNT      ?= 100
 # `make fork` runs under its own chain ID so wallets and signatures never mix it up with the real testnet.
 FORK_CHAIN  := 440050
+# Which deploy script the deploy-* targets run (deploy-allowance-* set it to DeployAllowance).
+SCRIPT      ?= script/Deploy.s.sol
 
-.PHONY: help install build test test-fork check anvil fork deploy-local deploy-fork deploy-aevum mint deal dev
+.PHONY: help install build test test-fork check anvil fork deploy-local deploy-fork deploy-aevum deploy-allowance-local deploy-allowance-fork deploy-allowance-aevum demo-fork mint deal dev
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36mmake %-14s\033[0m %s\n", $$1, $$2}'
@@ -46,7 +48,7 @@ fork: ## Local copy of Aevum testnet on 127.0.0.1:8555 (chain 440050)
 	anvil --fork-url $(AEVUM_RPC) --hardfork shanghai --chain-id $(FORK_CHAIN) --port $(FORK_PORT)
 
 deploy-local: ## Deploy MockUSD8 + Checkout to `make anvil`
-	cd contracts && forge script script/Deploy.s.sol --rpc-url $(LOCAL_RPC) --broadcast --unlocked --sender $(ANVIL_0)
+	cd contracts && forge script $(SCRIPT) --rpc-url $(LOCAL_RPC) --broadcast --unlocked --sender $(ANVIL_0)
 
 # Deploy from a random address nobody has the key for (anvil impersonates it), not from a public
 # anvil account. Otherwise the fork's contract addresses could be claimed on the real testnet by
@@ -57,11 +59,23 @@ deploy-fork: ## Deploy Checkout (real tUSD8) to `make fork`
 	  cast rpc anvil_setBalance $$DEPLOYER 0x8ac7230489e80000 --rpc-url $(FORK_RPC) > /dev/null && \
 	  cast rpc anvil_impersonateAccount $$DEPLOYER --rpc-url $(FORK_RPC) > /dev/null && \
 	  echo "Deploying from throwaway address $$DEPLOYER (no private key exists for it)" && \
-	  cd contracts && MERCHANT=$${MERCHANT:-$(ANVIL_0)} forge script script/Deploy.s.sol --rpc-url $(FORK_RPC) --broadcast --unlocked --sender $$DEPLOYER
+	  cd contracts && MERCHANT=$${MERCHANT:-$(ANVIL_0)} forge script $(SCRIPT) --rpc-url $(FORK_RPC) --broadcast --unlocked --sender $$DEPLOYER
 
 deploy-aevum: ## Deploy Checkout to Aevum testnet. Needs ACCOUNT=<keystore name> (see README)
 	@test -n "$(ACCOUNT)" || (echo "Set ACCOUNT=<name>. Create one with: cast wallet import <name> --interactive" && exit 1)
-	cd contracts && forge script script/Deploy.s.sol --rpc-url $(AEVUM_RPC) --broadcast --legacy --account $(ACCOUNT)
+	cd contracts && forge script $(SCRIPT) --rpc-url $(AEVUM_RPC) --broadcast --legacy --account $(ACCOUNT)
+
+deploy-allowance-local: ## Deploy MockUSD8 + AgentAllowance to `make anvil`
+	@$(MAKE) --no-print-directory deploy-local SCRIPT=script/DeployAllowance.s.sol
+
+deploy-allowance-fork: ## Deploy AgentAllowance (real tUSD8) to `make fork`
+	@$(MAKE) --no-print-directory deploy-fork SCRIPT=script/DeployAllowance.s.sol
+
+deploy-allowance-aevum: ## Deploy AgentAllowance to Aevum testnet. Needs ACCOUNT=<keystore name>
+	@$(MAKE) --no-print-directory deploy-aevum SCRIPT=script/DeployAllowance.s.sol
+
+demo-fork: ## `make fork` only: deploy AgentAllowance, write the .env files, fund OWNER=0x...
+	@OWNER=$(OWNER) bash tools/demo-fork.sh
 
 mint: ## `make anvil` only: mint AMOUNT MockUSD8 to TO. Needs CHECKOUT=<address>
 	@test -n "$(TO)" -a -n "$(CHECKOUT)" || (echo "Usage: make mint TO=0x... CHECKOUT=0x... [AMOUNT=100]" && exit 1)

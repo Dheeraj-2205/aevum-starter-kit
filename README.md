@@ -1,3 +1,104 @@
+# Agent Allowance Wallet
+
+**Give an AI agent a stablecoin budget it can spend on its own, with limits it cannot break.**
+
+An owner deposits tUSD8 into a vault and gives an agent key an allowance: a per-payment cap, a daily cap, an expiry, and a list of merchants it may pay. The agent pays by itself (gasless: it signs, a relayer submits), and the `AgentAllowance` contract checks every payment. The owner can revoke the agent instantly and withdraw the rest at any time.
+
+Built for **Aevum Builder Challenge #1** on QDay Aevum testnet (chain `44005`) with tUSD8.
+Based on Aevum Starter Kit (MIT, PQA Labs). The original kit README follows [below](#aevum-starter-kit).
+
+## Live on Aevum testnet
+
+| | |
+|---|---|
+| `AgentAllowance` | [`0xf143aa49fbc00ae278eabf05974a53171bcbee38`](https://explorer-test.qday.info/address/0xf143aa49fbc00ae278eabf05974a53171bcbee38) (deploy block `5381282`) |
+| Deploy tx | [`0xf6d84db9…8915`](https://explorer-test.qday.info/tx/0xf6d84db931b4cbb73c626b0a5bfdb4d92313fdd41280819f616ff27e976e8915) |
+| Token | tUSD8 `0x456569838f1d43009A91ebA4263147Afd7233483` |
+| Owner | `0x4Cce4051a4b6b54a910757bF77260702cB1938bA` |
+| Agent key | `0x01EB8dA530957ee1C350470cb7566442ea95988D` (holds no tQDAY: it only signs) |
+| Relayer | `0x5586d79c42d3c4B05a248E93C2FD783cF7eAF3d1` (pays the gas) |
+| Merchants | "Data API" `0xD721d50B443Da20fE1fD7642ED8d96F7e1485ED5`, "LLM API" `0x3815f400Fc94C87070d3a8F9CBF017B4623Ed391` |
+
+Explorer source verification doesn't work on Aevum yet, so the source is this repo: `contracts/src/AgentAllowance.sol`.
+
+### Demo transactions (real tUSD8)
+
+| Step | Result | Tx |
+|---|---|---|
+| 1. Owner creates "Research Agent": 0.10 per payment, 0.50 per day, 2 merchants, 7-day expiry | `AgentCreated` + 2× `MerchantSet` | [`0x831ec2f9…0fdd`](https://explorer-test.qday.info/tx/0x831ec2f938b80eb958f2b085f8783e8a23fad4685349ce031c91db0849ae0fdd) |
+| Owner deposits 1 tUSD8 | `Deposited` | [`0x2909455b…d83c`](https://explorer-test.qday.info/tx/0x2909455ba365fdb0ef1b447735fcb5f1d3d6a02437024858345d030840f6d83c) |
+| 2. Agent pays 0.10 → Data API (gasless) | `Spent` | [`0x8b87e846…000d`](https://explorer-test.qday.info/tx/0x8b87e846e788a57b3ac872b2b6158256a677b8e4376c47ea67147df30a72000d) |
+| Agent pays 0.10 → LLM API | `Spent` | [`0x01ab30ec…cefb`](https://explorer-test.qday.info/tx/0x01ab30ecbc4445ddde15bad0fbee18437bdf681cc12382e00bd9ee6b6f60cefb) |
+| Agent pays 0.10 → LLM API | `Spent` | [`0xba6e89cd…a7fc`](https://explorer-test.qday.info/tx/0xba6e89cd9088eb83b35a61e01611a71a4eef6bf4abfbcdb5dd5d83449dcfa7fc) |
+| Agent pays 0.10 → LLM API | `Spent` | [`0x03d0de8e…dc0e`](https://explorer-test.qday.info/tx/0x03d0de8ecd18240d083e1ab4ad5a2c5fd5f27aba3da7d54664e71f5bbdacdc0e) |
+| Agent pays 0.10 → LLM API | `Spent` | [`0x9790b7a0…c028`](https://explorer-test.qday.info/tx/0x9790b7a0fb8f4d6edfc40d6994be970446c36a34d3311965cf7fec57f5a7c028) |
+| 3. 6th payment the same day | Refused before sending: `Daily limit reached` | none (nothing sent) |
+| 4. Prompt-injected payment to `0x…dEaD` | Refused: `Merchant is not on the allowlist` | none (nothing sent) |
+| 5–6. Revoke, then withdraw | see note | — |
+
+**Note on steps 5–6:** on 11 Dec 2026 the public Aevum RPC stopped answering `eth_getTransactionCount` and `eth_gasPrice` (reads kept working), so no wallet could send transactions before the deadline. Revoke and withdraw are covered by the unit tests and by the fork test, which runs the full story against the real tUSD8 contract (`contracts/test/fork/AgentAllowanceFork.t.sol`).
+
+## How it works
+
+```mermaid
+flowchart LR
+  Owner((Owner wallet)) -- "deposit / createAgent / revoke / withdraw" --> Vault
+  Agent["AI agent<br/>(holds a key, no gas)"] -- "signs EIP-712 Spend" --> Relayer
+  Relayer["Relayer<br/>(pays gas)"] -- "spendWithSig()" --> Vault
+  Vault["AgentAllowance.sol<br/>checks every rule"] -- "tUSD8 transfer" --> Merchant((Allowed merchant))
+  Vault -. "events: AgentCreated, Spent, Revoked…" .-> App["Web app<br/>/agents (polls, no WebSocket)"]
+```
+
+Every payment (`spend` or `spendWithSig`) must pass all of these, or the contract reverts:
+
+| Rule | Why |
+|---|---|
+| Agent exists, is not revoked, has not expired | Least privilege, instant off-switch, keys that die on their own |
+| Merchant is on this agent's allowlist | A prompt injection can't send money to a new address |
+| Amount ≤ per-payment cap | One bad call can't drain the budget |
+| Today's total ≤ daily cap (resets 00:00 UTC) | Bounds the damage of a runaway loop |
+| Signature is from the agent key, nonce unused, deadline ≤ 1 hour away | No replay, no tampering by the relayer, no stale signatures |
+| Owner's vault balance covers it | The agent can only spend what the owner put in |
+
+Each owner's balance is separate, and only the owner can change limits, merchants, revoke or withdraw. A revoked agent key can never be reused. Every action emits an event, so the app's agent list and history come straight from the chain (the audit trail), read in 1,000-block chunks.
+
+Aevum has no account abstraction (ERC-4337), so the "session key" is a plain key whose powers are enforced by this contract. The contract is Shanghai-safe (no TSTORE/MCOPY) and uses OpenZeppelin `SafeERC20`, `ReentrancyGuard`, `EIP712` and `ECDSA`.
+
+## What's in this repo
+
+| Path | What |
+|---|---|
+| `contracts/src/AgentAllowance.sol` | The vault and its rules |
+| `contracts/test/AgentAllowance.t.sol` | 29 unit tests incl. fuzz (`make test`) |
+| `contracts/test/fork/AgentAllowanceFork.t.sol` | Full demo story against the real tUSD8 (`make test-fork`) |
+| `contracts/script/DeployAllowance.s.sol` | Deploy (`make deploy-allowance-aevum ACCOUNT=…`) |
+| `examples/src/agent.ts` | The agent: asks `canSpend` first, signs a `Spend`, relayer submits (`pnpm example agent`) |
+| `packages/aevum/src/allowance.ts` | ABI and EIP-712 typed data, shared by the app and the agent |
+| `web/src/app/agents/` | Owner dashboard: vault, create agent, live spent-today bar, revoke |
+| `tools/demo-fork.sh`, `tools/aevum-setup.sh` | One-command demo setup on a local fork or on Aevum |
+
+## Run it
+
+On a local copy of Aevum (no funds needed):
+
+```bash
+make install
+make fork                                   # terminal 1
+make demo-fork OWNER=0xYourWallet           # terminal 2: deploys, writes .env files, funds you
+make dev                                    # open http://localhost:3000/agents, pick "Local fork"
+pnpm example agent                          # the agent pays; watch the bar move
+```
+
+On Aevum testnet: `make deploy-allowance-aevum ACCOUNT=<keystore>`, then `bash tools/aevum-setup.sh <address> <deployBlock>` and follow what it prints.
+
+Tests: `make test` (unit) and `make test-fork` (real tUSD8 on a fork).
+
+## Credits
+
+Based on [Aevum Starter Kit](https://github.com/qday-io/aevum-starter-kit) (MIT, PQA Labs): chain config, the `getLogsChunked` helper, the web app shell and the EIP-3009 deposit pattern. Everything under "What's in this repo" was written during the challenge window. MIT licensed, see [LICENSE](LICENSE).
+
+---
+
 # Aevum Starter Kit
 
 Everything you need to build and demo a stablecoin app on **QDay Aevum testnet** (chain `44005`):
